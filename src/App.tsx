@@ -1,17 +1,18 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { AppProvider, useApp } from "./context";
 import Login from "./components/Login";
-import RestablecerPassword from "./components/RestablecerPassword";
 import Layout from "./components/Layout";
-import Dashboard from "./components/Dashboard";
-import Inventario from "./components/Inventario";
-import Movimientos from "./components/Movimientos";
-import Herramientas from "./components/Herramientas";
-import Reportes from "./components/Reportes";
-import Usuarios from "./components/Usuarios";
-import Ayuda from "./components/Ayuda";
-import Respaldo from "./components/Respaldo";
-import Desarrolladores from "./components/Desarrolladores";
+
+const RestablecerPassword = lazy(() => import("./components/RestablecerPassword"));
+const Dashboard = lazy(() => import("./components/Dashboard"));
+const Inventario = lazy(() => import("./components/Inventario"));
+const Movimientos = lazy(() => import("./components/Movimientos"));
+const Herramientas = lazy(() => import("./components/Herramientas"));
+const Reportes = lazy(() => import("./components/Reportes"));
+const Usuarios = lazy(() => import("./components/Usuarios"));
+const Ayuda = lazy(() => import("./components/Ayuda"));
+const Respaldo = lazy(() => import("./components/Respaldo"));
+const Desarrolladores = lazy(() => import("./components/Desarrolladores"));
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -66,7 +67,13 @@ class ErrorBoundary extends React.Component<
 function AppContent() {
   const { usuarioActual, vistaActual, debeCambiarPassword } = useApp();
 
-  if (debeCambiarPassword) return <RestablecerPassword />;
+  if (debeCambiarPassword) {
+    return (
+      <Suspense fallback={<div className="p-6 text-center text-[var(--muted-foreground)]">Cargando vista…</div>}>
+        <RestablecerPassword />
+      </Suspense>
+    );
+  }
 
   if (!usuarioActual) return <Login />;
 
@@ -84,7 +91,9 @@ function AppContent() {
 
   return (
     <Layout>
-      {views[vistaActual] ?? <Dashboard />}
+      <Suspense fallback={<div className="p-6 text-center text-[var(--muted-foreground)]">Cargando vista…</div>}>
+        {views[vistaActual] ?? <Dashboard />}
+      </Suspense>
     </Layout>
   );
 }

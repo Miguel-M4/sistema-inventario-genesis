@@ -480,13 +480,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 console.error("No se pudo sincronizar un movimiento: el stock actual es insuficiente.", change);
                 break;
               }
-              aplicado = await dbRegistrarMovimiento({
+              const resultadoMovimiento = await dbRegistrarMovimiento({
                 ...change.value,
                 repuestoId,
                 stockAnterior,
                 stockResultante,
               });
-              if (aplicado) existenciaActual.set(repuestoId, stockResultante);
+              aplicado = resultadoMovimiento !== null;
+              if (resultadoMovimiento) {
+                existenciaActual.set(repuestoId, resultadoMovimiento.stockResultante);
+              }
               break;
             }
             case "create-tool": {

@@ -20,6 +20,53 @@ export function unmapSucursalId(sucursal: Sucursal): number {
   return sucursal === "sucursal1" ? 1 : 2;
 }
 
+const MOVIMIENTO_METADATA_PREFIX = "[genesis-kardex-v1]";
+
+function serializarDetalleMovimiento(motivo: string, notas?: string): string {
+  return `${MOVIMIENTO_METADATA_PREFIX}${JSON.stringify({
+    motivo,
+    notas: notas?.trim() || null,
+  })}`;
+}
+
+function deserializarDetalleMovimiento(
+  valor: string | null,
+  tipo: TipoMovimiento
+): { motivo: string; notas?: string } {
+  const motivoPredeterminado = tipo === "entrada" ? "Compra / Entrada" : "Venta / Salida";
+  if (!valor?.startsWith(MOVIMIENTO_METADATA_PREFIX)) {
+    return {
+      motivo: valor || motivoPredeterminado,
+      notas: valor || undefined,
+    };
+  }
+
+  try {
+    const detalle: unknown = JSON.parse(valor.slice(MOVIMIENTO_METADATA_PREFIX.length));
+    if (
+      !detalle ||
+      typeof detalle !== "object" ||
+      !("motivo" in detalle) ||
+      typeof detalle.motivo !== "string" ||
+      !("notas" in detalle) ||
+      (detalle.notas !== null && typeof detalle.notas !== "string")
+    ) {
+      throw new Error("El detalle del movimiento tiene un formato inválido.");
+    }
+
+    return {
+      motivo: detalle.motivo,
+      notas: detalle.notas || undefined,
+    };
+  } catch (error) {
+    console.error("No se pudo interpretar el motivo y las notas del movimiento:", error);
+    return {
+      motivo: motivoPredeterminado,
+      notas: valor,
+    };
+  }
+}
+
 // Sanitizar patrones de búsqueda ILIKE para evitar inyección de comodines (% y _)
 export function sanitizeLikePattern(pattern: string): string {
   return pattern.replace(/[%_]/g, "\\$&").trim();
@@ -849,41 +896,62 @@ export async function dbRegistrarMovimiento(params: {
   usuarioId: string;
   usuarioNombre: string;
   notas?: string;
-}): Promise<boolean> {
-  if (!supabase) return false;
+}): Promise<{ stockAnterior: number; stockResultante: number } | null> {
+  if (!supabase) return null;
 
   const sucursalId = unmapSucursalId(params.sucursal);
 
   const targetInvId = Number(params.repuestoId);
   if (!Number.isInteger(targetInvId) || targetInvId <= 0) {
     console.error("ID de inventario inválido para registrar el movimiento:", params.repuestoId);
-    return false;
+    return null;
   }
 
   const { data: inventoryRow, error: inventoryLookupError } = await supabase
     .from("inventario_repuestos")
-    .select("id, repuesto_id")
+    .select("id, repuesto_id, existencia")
     .eq("id", targetInvId)
     .eq("sucursal_id", sucursalId)
     .maybeSingle();
   if (inventoryLookupError || !inventoryRow) {
     console.error("No se encontró el inventario del movimiento:", inventoryLookupError);
-    return false;
+    return null;
   }
   const maestroRepuestoId = inventoryRow.repuesto_id;
   if (!maestroRepuestoId) {
     console.error("El inventario no está asociado a un repuesto:", targetInvId);
-    return false;
+    return null;
   }
 
-  const { error: stockError } = await supabase
+  const stockAnterior = Number(inventoryRow.existencia);
+  if (!Number.isFinite(stockAnterior) || !Number.isFinite(params.cantidad) || params.cantidad <= 0) {
+    console.error("Cantidad o existencia inválida para registrar el movimiento:", params);
+    return null;
+  }
+  const stockResultante = params.tipo === "entrada"
+    ? stockAnterior + params.cantidad
+    : params.tipo === "salida"
+      ? stockAnterior - params.cantidad
+      : params.cantidad;
+  if (stockResultante < 0) {
+    console.error("No se pudo registrar la salida: el stock actual es insuficiente.", params);
+    return null;
+  }
+
+  const { data: updatedInventory, error: stockError } = await supabase
     .from("inventario_repuestos")
-    .update({ existencia: params.stockResultante })
-    .eq("id", targetInvId);
+    .update({ existencia: stockResultante })
+    .eq("id", targetInvId)
+    .select("id")
+    .maybeSingle();
 
   if (stockError) {
     console.error("Error actualizando stock en Supabase:", stockError);
-    return false;
+    return null;
+  }
+  if (!updatedInventory) {
+    console.error("Supabase no confirmó la actualización del inventario:", targetInvId);
+    return null;
   }
 
   let parsedUserId = Number(params.usuarioId);
@@ -903,17 +971,17 @@ export async function dbRegistrarMovimiento(params: {
     usuario_id: parsedUserId,
     tipo_movimiento: tipoUpper,
     cantidad: params.cantidad,
-    stock_resultante: params.stockResultante,
+    stock_resultante: stockResultante,
     folio_referencia: params.folioReferencia || null,
-    notas: params.notas || params.motivo || null,
+    notas: serializarDetalleMovimiento(params.motivo, params.notas),
   });
 
   if (kardexError) {
     console.error("Error insertando en movimientos_kardex:", kardexError);
-    return false;
+    return null;
   }
 
-  return true;
+  return { stockAnterior, stockResultante };
 }
 
 // 6. Cargar Kardex / Movimientos desde Supabase
@@ -943,6 +1011,8 @@ export async function dbFetchMovimientos(): Promise<MovimientoInventario[]> {
 
   return (data || []).map((row: any) => {
     const esEntrada = row.tipo_movimiento === "ENTRADA";
+    const tipo: TipoMovimiento = esEntrada ? "entrada" : "salida";
+    const detalle = deserializarDetalleMovimiento(row.notas, tipo);
     const fechaDate = new Date(row.fecha_creacion);
     const fechaStr = `${fechaDate.getFullYear()}-${String(fechaDate.getMonth() + 1).padStart(2, "0")}-${String(fechaDate.getDate()).padStart(2, "0")} ${String(fechaDate.getHours()).padStart(2, "0")}:${String(fechaDate.getMinutes()).padStart(2, "0")}`;
 
@@ -952,18 +1022,18 @@ export async function dbFetchMovimientos(): Promise<MovimientoInventario[]> {
       repuestoNombre: row.repuesto?.nombre || "Repuesto",
       repuestoCodigo: row.repuesto?.codigo_parte || "COD",
       sucursal: mapSucursalId(row.sucursal_id),
-      tipo: esEntrada ? "entrada" : "salida",
+      tipo,
       cantidad: row.cantidad,
       stockAnterior: esEntrada
         ? row.stock_resultante - row.cantidad
         : row.stock_resultante + row.cantidad,
       stockResultante: row.stock_resultante,
-      motivo: row.notas || (esEntrada ? "Compra / Entrada" : "Venta / Salida"),
+      motivo: detalle.motivo,
       folioReferencia: row.folio_referencia || undefined,
       fecha: fechaStr,
       usuarioId: String(row.usuario?.id || ""),
       usuarioNombre: row.usuario?.nombre || "Usuario",
-      notas: row.notas || undefined,
+      notas: detalle.notas,
     };
   });
 }

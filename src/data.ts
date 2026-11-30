@@ -189,8 +189,8 @@ export const herramientasIniciales: Herramienta[] = [
 ];
 
 export const SUCURSALES = {
-  sucursal1: "Sucursal Norte",
-  sucursal2: "Sucursal Sur",
+  sucursal1: "Sucursal Santiago Nonualco",
+  sucursal2: "Sucursal San Rafael Obrajuelo",
 };
 
 export const CATEGORIAS_REPUESTO = [

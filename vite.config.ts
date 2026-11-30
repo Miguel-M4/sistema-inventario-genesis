@@ -17,7 +17,7 @@ const securityHeaders = {
 
 let siteConfiguration: FigmaSiteConfiguration = {}
 try {
-  const siteJsonPath = path.resolve(__dirname, './.figma/make/site.json')
+  const siteJsonPath = path.resolve(import.meta.dirname, './.figma/make/site.json')
   if (fs.existsSync(siteJsonPath)) {
     siteConfiguration = JSON.parse(fs.readFileSync(siteJsonPath, 'utf-8'))
   }
@@ -46,7 +46,7 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
+        '@': path.resolve(import.meta.dirname, './src'),
       },
     },
     server: {

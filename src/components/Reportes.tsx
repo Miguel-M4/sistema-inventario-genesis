@@ -49,7 +49,7 @@ function generarReportePDF(
   const fmtDate = (d: Date) =>
     `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 
-  const semanaLabel = `${fmtDate(monday)} – ${fmtDate(sunday)}`;
+  const semanaLabel = `${fmtDate(monday)} - ${fmtDate(sunday)}`;
 
   // Filtrar movimientos de la semana (y por sucursal si se seleccionó una específica)
   const movsSemanales = movimientos.filter((m) => {
@@ -137,7 +137,7 @@ function generarReportePDF(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9);
     doc.setTextColor(180, 140, 0);
-    doc.text("▶  REPUESTOS VENDIDOS", margin, y);
+    doc.text("REPUESTOS VENDIDOS", margin, y);
     y += 5;
     drawHLine(0.4, [180, 140, 0]);
     y += 2;
@@ -243,7 +243,7 @@ function generarReportePDF(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9);
     doc.setTextColor(80, 80, 80);
-    doc.text("▶  REPUESTOS COMPRADOS (ENTRADAS)", margin, y);
+    doc.text("REPUESTOS COMPRADOS (ENTRADAS)", margin, y);
     y += 5;
     drawHLine(0.4, [80, 80, 80]);
     y += 2;
@@ -417,7 +417,7 @@ function generarReportePDF(
     doc.setFontSize(7);
     doc.setTextColor(140, 140, 140);
     doc.text(
-      "Sistema Inventario Génesis — Reporte Semanal — Documento generado automáticamente",
+      "Sistema Inventario Génesis - Reporte Semanal - Documento generado automáticamente",
       margin,
       pageH - 3.5
     );
@@ -530,8 +530,8 @@ export default function Reportes() {
                 transition-all duration-200 select-none border
                 ${
                   generando
-                    ? "bg-yellow-400/20 border-yellow-600/40 text-yellow-500 cursor-not-allowed"
-                    : "bg-yellow-400 hover:bg-yellow-300 active:scale-95 text-black border-yellow-300 shadow-lg shadow-yellow-900/20"
+                    ? "bg-[var(--primary)]/20 border-[var(--primary)]/40 text-[var(--primary)] cursor-not-allowed"
+                    : "bg-[var(--primary)] hover:opacity-90 active:scale-95 text-[var(--primary-foreground)] border-[var(--primary)] shadow-lg shadow-amber-900/20"
                 }
               `}
             >
