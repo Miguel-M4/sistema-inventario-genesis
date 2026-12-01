@@ -6,6 +6,7 @@ import type {
   MovimientoInventario,
   TipoMovimiento,
   WhatsAppConfig,
+  WhatsAppNotificationPayload,
   PasswordRecoveryResult,
 } from "./types";
 import {
@@ -80,6 +81,34 @@ function describirError(error: unknown): string {
     if (campos.length) return campos.join(" — ");
   }
   return "El servidor devolvió un error sin detalle legible. Revisa la consola del navegador.";
+}
+
+function notificarCambioStockConfirmado(
+  payload: Omit<
+    WhatsAppNotificationPayload,
+    "tipoAlerta" | "stockAnterior" | "stockResultante" | "stockMinimo"
+  >,
+  stockAnterior: number,
+  stockResultante: number,
+  stockMinimo: number
+): void {
+  const tipoAlerta =
+    stockAnterior > 0 && stockResultante <= 0
+      ? "agotado"
+      : stockAnterior > stockMinimo && stockResultante <= stockMinimo && stockResultante > 0
+        ? "stock_minimo"
+        : null;
+  if (!tipoAlerta) return;
+
+  void enviarAlertaStock({
+    ...payload,
+    tipoAlerta,
+    stockAnterior,
+    stockResultante,
+    stockMinimo,
+  }).then((resultado) => {
+    if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp:", resultado.error);
+  }).catch((error) => console.warn("Error enviando alerta WhatsApp:", error));
 }
 
 function mismaConfigWhatsApp(a: WhatsAppConfig, b: WhatsAppConfig): boolean {
@@ -433,8 +462,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const pending = await loadOfflineChanges(requestedUserId);
-      const projectedRepuestos = [...datosServidor.repuestos];
-      const projectedHerramientas = [...datosServidor.herramientas];
+      const projectedRepuestos = datosServidor.repuestos.map((repuesto) => ({ ...repuesto }));
+      const projectedHerramientas = datosServidor.herramientas.map((herramienta) => ({ ...herramienta }));
       const projectedMovimientos = [...datosServidor.movimientos];
       const projectedStock = new Map(projectedRepuestos.map((repuesto) => [repuesto.id, repuesto.existencia]));
       for (const change of pending) {
@@ -531,8 +560,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
             case "update-part": {
               const id = idMap.get(change.value.id) ?? change.value.id;
+              const stockAnterior = existenciaActual.get(id) ?? change.value.existencia;
               aplicado = await dbActualizarRepuesto({ ...change.value, id });
-              if (aplicado) existenciaActual.set(id, change.value.existencia);
+              if (aplicado) {
+                existenciaActual.set(id, change.value.existencia);
+                if (change.notificarAlertaTrasSync) {
+                  notificarCambioStockConfirmado({
+                    repuestoNombre: change.value.nombre,
+                    repuestoCodigo: change.value.codigo,
+                    sucursal: change.value.sucursal,
+                    cantidadSalida: stockAnterior - change.value.existencia,
+                    motivo: "Ajuste directo de stock",
+                    usuarioNombre: "Sistema",
+                    fecha: new Date().toLocaleString(),
+                  }, stockAnterior, change.value.existencia, change.value.stockMinimo);
+                }
+              }
               break;
             }
             case "delete-part": {
@@ -551,6 +594,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   : change.value.cantidad;
               if (change.value.tipo === "salida" && stockResultante < 0) {
                 console.error("No se pudo sincronizar un movimiento: el stock actual es insuficiente.", change);
+                detalleError = `Stock insuficiente en Supabase: hay ${stockAnterior} y se intentan retirar ${change.value.cantidad}.`;
                 break;
               }
               const resultadoMovimiento = await dbRegistrarMovimiento({
@@ -559,9 +603,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 stockAnterior,
                 stockResultante,
               });
-              aplicado = resultadoMovimiento !== null;
-              if (resultadoMovimiento) {
-                existenciaActual.set(repuestoId, resultadoMovimiento.stockResultante);
+              aplicado = true;
+              existenciaActual.set(repuestoId, resultadoMovimiento.stockResultante);
+              if (change.notificarAlertaTrasSync && change.value.tipo === "salida") {
+                notificarCambioStockConfirmado({
+                  repuestoNombre: change.value.repuestoNombre,
+                  repuestoCodigo: change.value.repuestoCodigo,
+                  sucursal: change.value.sucursal,
+                  cantidadSalida: change.value.cantidad,
+                  motivo: change.value.motivo,
+                  folioReferencia: change.value.folioReferencia,
+                  usuarioNombre: change.value.usuarioNombre,
+                  fecha: change.value.fecha || new Date(Number(change.id.slice(0, 13))).toLocaleString(),
+                }, resultadoMovimiento.stockAnterior, resultadoMovimiento.stockResultante,
+                change.value.stockMinimo ?? datosServidor.repuestos.find((item) => item.id === repuestoId)?.stockMinimo ?? 0);
               }
               break;
             }
@@ -972,47 +1027,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const editarRepuesto = async (r: Repuesto) => {
-    const anterior = repuestos.find((x) => x.id === r.id);
-    if (anterior && anterior.existencia > 0 && r.existencia <= 0) {
-      enviarAlertaStock({
-        tipoAlerta: "agotado",
-        repuestoNombre: r.nombre,
-        repuestoCodigo: r.codigo,
-        sucursal: r.sucursal,
-        cantidadSalida: anterior.existencia - r.existencia,
-        stockAnterior: anterior.existencia,
-        stockResultante: r.existencia,
-        stockMinimo: r.stockMinimo,
-        motivo: "Ajuste directo de stock a 0",
-        usuarioNombre: usuarioActual?.nombre || "Sistema",
-        fecha: new Date().toLocaleString(),
-      }).then((resultado) => {
-        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp en edición:", resultado.error);
-      }).catch((e) => console.warn("Error enviando alerta WhatsApp en edición:", e));
-    } else if (
-      anterior &&
-      anterior.existencia > r.stockMinimo &&
-      r.existencia <= r.stockMinimo &&
-      r.existencia > 0
-    ) {
-      enviarAlertaStock({
-        tipoAlerta: "stock_minimo",
-        repuestoNombre: r.nombre,
-        repuestoCodigo: r.codigo,
-        sucursal: r.sucursal,
-        cantidadSalida: anterior.existencia - r.existencia,
-        stockAnterior: anterior.existencia,
-        stockResultante: r.existencia,
-        stockMinimo: r.stockMinimo,
-        motivo: `Ajuste directo: umbral de seguridad alcanzado (${r.stockMinimo} u.)`,
-        usuarioNombre: usuarioActual?.nombre || "Sistema",
-        fecha: new Date().toLocaleString(),
-      }).then((resultado) => {
-        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp de stock mínimo en edición:", resultado.error);
-      }).catch((e) => console.warn("Error enviando alerta WhatsApp de stock mínimo en edición:", e));
-    }
-
-    await guardarCambioPendiente({ type: "update-part", value: r });
+    await guardarCambioPendiente({
+      type: "update-part",
+      value: r,
+      notificarAlertaTrasSync: true,
+    });
     setRepuestos((prev) => prev.map((x) => (x.id === r.id ? r : x)));
   };
 
@@ -1111,50 +1130,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         usuarioId: usuarioActual.id,
         usuarioNombre: usuarioActual.nombre,
         notas,
+        stockMinimo: rep.stockMinimo,
+        fecha: fechaStr,
       },
+      notificarAlertaTrasSync: true,
     });
     setMovimientos((prev) => [nuevoMovimiento, ...prev]);
-
-    // Notificar al agotar el producto o al cruzar su stock mínimo configurado.
-    if (stockAnterior > 0 && nuevoStock <= 0) {
-      enviarAlertaStock({
-        tipoAlerta: "agotado",
-        repuestoNombre: rep.nombre,
-        repuestoCodigo: rep.codigo,
-        sucursal: rep.sucursal,
-        cantidadSalida: cantidad,
-        stockAnterior,
-        stockResultante: nuevoStock,
-        stockMinimo: rep.stockMinimo,
-        motivo,
-        folioReferencia,
-        usuarioNombre: usuarioActual.nombre,
-        fecha: fechaStr,
-      }).then((resultado) => {
-        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp al agotar stock:", resultado.error);
-      }).catch((err) => console.warn("Error enviando alerta WhatsApp al agotar stock:", err));
-    } else if (
-      stockAnterior > rep.stockMinimo &&
-      nuevoStock <= rep.stockMinimo &&
-      nuevoStock > 0
-    ) {
-      enviarAlertaStock({
-        tipoAlerta: "stock_minimo",
-        repuestoNombre: rep.nombre,
-        repuestoCodigo: rep.codigo,
-        sucursal: rep.sucursal,
-        cantidadSalida: cantidad,
-        stockAnterior,
-        stockResultante: nuevoStock,
-        stockMinimo: rep.stockMinimo,
-        motivo: `Umbral de seguridad alcanzado (${rep.stockMinimo} u.) - ${motivo}`,
-        folioReferencia,
-        usuarioNombre: usuarioActual.nombre,
-        fecha: fechaStr,
-      }).then((resultado) => {
-        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp de stock mínimo:", resultado.error);
-      }).catch((err) => console.warn("Error enviando alerta WhatsApp de stock mínimo:", err));
-    }
 
     return { ok: true };
   };

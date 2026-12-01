@@ -896,15 +896,14 @@ export async function dbRegistrarMovimiento(params: {
   usuarioId: string;
   usuarioNombre: string;
   notas?: string;
-}): Promise<{ stockAnterior: number; stockResultante: number } | null> {
-  if (!supabase) return null;
+}): Promise<{ stockAnterior: number; stockResultante: number }> {
+  if (!supabase) throw new Error("Supabase no está configurado.");
 
   const sucursalId = unmapSucursalId(params.sucursal);
 
   const targetInvId = Number(params.repuestoId);
   if (!Number.isInteger(targetInvId) || targetInvId <= 0) {
-    console.error("ID de inventario inválido para registrar el movimiento:", params.repuestoId);
-    return null;
+    throw new Error(`ID de inventario inválido: ${params.repuestoId}`);
   }
 
   const { data: inventoryRow, error: inventoryLookupError } = await supabase
@@ -914,19 +913,16 @@ export async function dbRegistrarMovimiento(params: {
     .eq("sucursal_id", sucursalId)
     .maybeSingle();
   if (inventoryLookupError || !inventoryRow) {
-    console.error("No se encontró el inventario del movimiento:", inventoryLookupError);
-    return null;
+    throw inventoryLookupError ?? new Error(`No se encontró el inventario ${targetInvId} en la sucursal ${sucursalId}.`);
   }
   const maestroRepuestoId = inventoryRow.repuesto_id;
   if (!maestroRepuestoId) {
-    console.error("El inventario no está asociado a un repuesto:", targetInvId);
-    return null;
+    throw new Error(`El inventario ${targetInvId} no está asociado a un repuesto.`);
   }
 
   const stockAnterior = Number(inventoryRow.existencia);
   if (!Number.isFinite(stockAnterior) || !Number.isFinite(params.cantidad) || params.cantidad <= 0) {
-    console.error("Cantidad o existencia inválida para registrar el movimiento:", params);
-    return null;
+    throw new Error(`Cantidad (${params.cantidad}) o existencia (${stockAnterior}) inválida para registrar el movimiento.`);
   }
   const stockResultante = params.tipo === "entrada"
     ? stockAnterior + params.cantidad
@@ -934,8 +930,7 @@ export async function dbRegistrarMovimiento(params: {
       ? stockAnterior - params.cantidad
       : params.cantidad;
   if (stockResultante < 0) {
-    console.error("No se pudo registrar la salida: el stock actual es insuficiente.", params);
-    return null;
+    throw new Error(`Stock insuficiente en Supabase: hay ${stockAnterior} y se intentan retirar ${params.cantidad}.`);
   }
 
   const { data: updatedInventory, error: stockError } = await supabase
@@ -946,12 +941,10 @@ export async function dbRegistrarMovimiento(params: {
     .maybeSingle();
 
   if (stockError) {
-    console.error("Error actualizando stock en Supabase:", stockError);
-    return null;
+    throw stockError;
   }
   if (!updatedInventory) {
-    console.error("Supabase no confirmó la actualización del inventario:", targetInvId);
-    return null;
+    throw new Error(`Supabase no confirmó la actualización del inventario ${targetInvId}. Revisa las políticas de actualización.`);
   }
 
   let parsedUserId = Number(params.usuarioId);
@@ -977,8 +970,7 @@ export async function dbRegistrarMovimiento(params: {
   });
 
   if (kardexError) {
-    console.error("Error insertando en movimientos_kardex:", kardexError);
-    return null;
+    throw kardexError;
   }
 
   return { stockAnterior, stockResultante };

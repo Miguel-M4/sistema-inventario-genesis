@@ -8,7 +8,13 @@ import type {
 
 export type OfflineChange =
   | { id: string; userId: string; type: "create-part"; value: { localId: string; part: Omit<Repuesto, "id"> } }
-  | { id: string; userId: string; type: "update-part"; value: Repuesto }
+  | {
+      id: string;
+      userId: string;
+      type: "update-part";
+      value: Repuesto;
+      notificarAlertaTrasSync?: boolean;
+    }
   | { id: string; userId: string; type: "delete-part"; value: { id: string } }
   | {
       id: string;
@@ -28,7 +34,10 @@ export type OfflineChange =
         usuarioId: string;
         usuarioNombre: string;
         notas?: string;
+        stockMinimo?: number;
+        fecha?: string;
       };
+      notificarAlertaTrasSync?: boolean;
     }
   | { id: string; userId: string; type: "create-tool"; value: { localId: string; tool: Omit<Herramienta, "id"> } }
   | { id: string; userId: string; type: "update-tool"; value: Herramienta }
