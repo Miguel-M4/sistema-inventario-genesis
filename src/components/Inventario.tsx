@@ -814,7 +814,7 @@ export default function Inventario() {
                     ...(esGerente ? ["P. Compra"] : []),
                     "P. Venta",
                     "Acciones de Stock (Venta / Entrada)",
-                    "Acciones",
+                    ...(esGerente ? ["Acciones"] : []),
                   ].map((h) => (
                     <th
                       key={h}
@@ -828,7 +828,7 @@ export default function Inventario() {
               <tbody>
                 {filtrados.length === 0 ? (
                   <tr>
-                    <td colSpan={esGerente ? 9 : 8} className="px-4 py-12 text-center text-[var(--muted-foreground)] text-sm">
+                    <td colSpan={esGerente ? 9 : 7} className="px-4 py-12 text-center text-[var(--muted-foreground)] text-sm">
                       No se encontraron repuestos con esos filtros en {SUCURSALES[sucursalTab]}.
                     </td>
                   </tr>
@@ -946,6 +946,7 @@ export default function Inventario() {
                         </td>
 
                         {/* Botones de Editar y Eliminar */}
+                        {esGerente && (
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1 justify-end">
                             {puedeGestionarSucursal && (
@@ -977,6 +978,7 @@ export default function Inventario() {
                             )}
                           </div>
                         </td>
+                        )}
                       </tr>
                     );
                   })
