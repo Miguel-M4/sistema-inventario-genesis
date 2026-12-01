@@ -23,6 +23,10 @@ function limpiarConfig(config: Partial<WhatsAppConfig>): WhatsAppConfig {
   };
 }
 
+function esConfigWhatsApp(value: unknown): value is Partial<WhatsAppConfig> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function getWhatsAppConfig(): WhatsAppConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -63,23 +67,24 @@ export function sanitizarDestinatario(
   return limpio.replace(/[^0-9]/g, "");
 }
 
-async function enviarPorFuncion(
-  tipo: "prueba" | "alerta",
-  destinatario: string,
-  mensaje: string,
-  tipoDestinatario: "individual" | "grupo"
-): Promise<WhatsAppSendResult> {
+function normalizarConfig(config: WhatsAppConfig): WhatsAppConfig {
+  const safeConfig = limpiarConfig(config);
+  return {
+    ...safeConfig,
+    destinatario: safeConfig.destinatario
+      ? sanitizarDestinatario(safeConfig.destinatario, safeConfig.tipoDestinatario)
+      : "",
+  };
+}
+
+async function invocarFuncionWhatsApp(
+  body: Record<string, unknown>
+): Promise<{ data: Record<string, unknown> | null; error?: string }> {
   if (!supabase) {
-    return { ok: false, error: "Supabase no está configurado." };
-  }
-  const to = sanitizarDestinatario(destinatario, tipoDestinatario);
-  if (!to) {
-    return { ok: false, error: "Destinatario no especificado o formato inválido." };
+    return { data: null, error: "Supabase no está configurado." };
   }
 
-  const { data, error } = await supabase.functions.invoke("whatsapp-send", {
-    body: { tipo, destinatario: to, mensaje },
-  });
+  const { data, error } = await supabase.functions.invoke("whatsapp-send", { body });
 
   if (error) {
     console.error("Error al invocar la función segura de WhatsApp:", error);
@@ -108,45 +113,96 @@ async function enviarPorFuncion(
       }
 
       if (response.status === 404) {
-        return {
-          ok: false,
-          error: "No se encontró la función whatsapp-send. Despliégala en este proyecto de Supabase.",
-        };
+        return { data: null, error: "No se encontró la función whatsapp-send. Despliégala en este proyecto de Supabase." };
       }
-      return {
-        ok: false,
-        error: detalle || `La función de WhatsApp respondió con HTTP ${response.status}.`,
-      };
+      return { data: null, error: detalle || `La función de WhatsApp respondió con HTTP ${response.status}.` };
     }
 
-    return {
-      ok: false,
-      error: `No se pudo conectar con la función de WhatsApp: ${error.message}`,
-    };
+    return { data: null, error: `No se pudo conectar con la función de WhatsApp: ${error.message}` };
   }
 
-  if (!data?.ok) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { data: null, error: "La función de WhatsApp devolvió una respuesta inválida." };
+  }
+
+  return { data };
+}
+
+export async function cargarWhatsAppConfigCompartida(): Promise<{
+  config: WhatsAppConfig;
+  configurada: boolean;
+}> {
+  const { data, error } = await invocarFuncionWhatsApp({ tipo: "config-leer" });
+  if (error) throw new Error(error);
+  if (data?.ok !== true || !esConfigWhatsApp(data.config)) {
+    throw new Error(
+      typeof data?.error === "string"
+        ? data.error
+        : "No se pudo cargar la configuración compartida de WhatsApp."
+    );
+  }
+  return {
+    config: limpiarConfig(data.config),
+    configurada: data.configurada === true,
+  };
+}
+
+export async function guardarWhatsAppConfigCompartida(
+  config: WhatsAppConfig
+): Promise<WhatsAppSendResult & { config?: WhatsAppConfig }> {
+  const safeConfig = normalizarConfig(config);
+  const { data, error } = await invocarFuncionWhatsApp({
+    tipo: "config-guardar",
+    config: safeConfig,
+  });
+  if (error) return { ok: false, error };
+  if (data?.ok !== true) {
+    return {
+      ok: false,
+      error: typeof data?.error === "string" ? data.error : "No se pudo guardar la configuración compartida.",
+    };
+  }
+  return { ok: true, config: safeConfig };
+}
+
+async function enviarPorFuncion(
+  tipo: "prueba" | "alerta",
+  mensaje: string,
+  destinatario?: string,
+  tipoDestinatario?: "individual" | "grupo",
+  tipoAlerta?: WhatsAppNotificationPayload["tipoAlerta"]
+): Promise<WhatsAppSendResult> {
+  if (destinatario && tipoDestinatario) {
+    const to = sanitizarDestinatario(destinatario, tipoDestinatario);
+    if (!to) {
+      return { ok: false, error: "Destinatario no especificado o formato inválido." };
+    }
+    destinatario = to;
+  }
+
+  const { data, error } = await invocarFuncionWhatsApp({
+    tipo,
+    ...(destinatario ? { destinatario } : {}),
+    mensaje,
+    ...(tipoAlerta ? { tipoAlerta } : {}),
+  });
+  if (error) return { ok: false, error };
+  if (data?.ok !== true) {
     return {
       ok: false,
       error: typeof data?.error === "string" ? data.error : "No se pudo enviar el mensaje.",
     };
   }
-
   return { ok: true, messageId: data.messageId ? String(data.messageId) : undefined };
 }
 
 export async function enviarAlertaStock(
-  payload: WhatsAppNotificationPayload,
-  configOverride?: Partial<WhatsAppConfig>
+  payload: WhatsAppNotificationPayload
 ): Promise<WhatsAppSendResult> {
-  const config = { ...getWhatsAppConfig(), ...configOverride };
-
-  if (!config.activo) {
-    return { ok: false, error: "Alertas de WhatsApp desactivadas en la configuración." };
-  }
-
   const sucursalTexto =
-    payload.sucursal === "sucursal1" ? "Sucursal 1 - Central" : "Sucursal 2 - Norte";
+    payload.sucursal === "sucursal1"
+      ? "Sucursal Santiago Nonualco"
+      : "Sucursal San Rafael Obrajuelo";
   const agotado = payload.stockResultante <= 0;
   const mensaje = [
     agotado ? "🚨 *¡ALERTA DE PRODUCTO AGOTADO!* 🚨" : "⚠️ *¡ALERTA DE STOCK BAJO!*",
@@ -166,12 +222,7 @@ export async function enviarAlertaStock(
       : "⚠️ *Acción:* El producto alcanzó su stock mínimo. Se recomienda gestionar reabastecimiento.",
   ].join("\n");
 
-  return enviarPorFuncion(
-    "alerta",
-    config.destinatario,
-    mensaje,
-    config.tipoDestinatario
-  );
+  return enviarPorFuncion("alerta", mensaje, undefined, undefined, payload.tipoAlerta);
 }
 
 export async function probarConexionWhatsApp(
@@ -191,5 +242,5 @@ export async function probarConexionWhatsApp(
     "Sistema de Inventario Repuestos y Herramientas",
   ].join("\n");
 
-  return enviarPorFuncion("prueba", config.destinatario, mensaje, config.tipoDestinatario);
+  return enviarPorFuncion("prueba", mensaje, config.destinatario, config.tipoDestinatario);
 }

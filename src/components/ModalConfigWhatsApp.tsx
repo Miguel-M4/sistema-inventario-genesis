@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { WhatsAppConfig } from "../types";
 import { probarConexionWhatsApp } from "../lib/whatsappService";
 
@@ -6,7 +6,7 @@ interface ModalConfigWhatsAppProps {
   isOpen: boolean;
   onClose: () => void;
   configActual: WhatsAppConfig;
-  onGuardar: (nuevaConfig: WhatsAppConfig) => void;
+  onGuardar: (nuevaConfig: WhatsAppConfig) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export default function ModalConfigWhatsApp({
@@ -17,16 +17,19 @@ export default function ModalConfigWhatsApp({
 }: ModalConfigWhatsAppProps) {
   const [form, setForm] = useState<WhatsAppConfig>(configActual);
   const [probando, setProbando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const modalEstabaAbierto = useRef(false);
   const [resultadoPrueba, setResultadoPrueba] = useState<{
     tipo: "exito" | "error";
     mensaje: string;
   } | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setForm({ ...configActual, tipoDestinatario: "individual" });
+    if (isOpen && !modalEstabaAbierto.current) {
+      setForm({ ...configActual });
       setResultadoPrueba(null);
     }
+    modalEstabaAbierto.current = isOpen;
   }, [isOpen, configActual]);
 
   if (!isOpen) return null;
@@ -58,10 +61,30 @@ export default function ModalConfigWhatsApp({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onGuardar(form);
-    onClose();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (guardando) return;
+
+    setGuardando(true);
+    setResultadoPrueba(null);
+    try {
+      const resultado = await onGuardar(form);
+      if (!resultado.ok) {
+        setResultadoPrueba({
+          tipo: "error",
+          mensaje: resultado.error || "No se pudo guardar la configuración compartida.",
+        });
+        return;
+      }
+      onClose();
+    } catch (error) {
+      setResultadoPrueba({
+        tipo: "error",
+        mensaje: error instanceof Error ? error.message : "Error inesperado al guardar la configuración.",
+      });
+    } finally {
+      setGuardando(false);
+    }
   };
 
   return (
@@ -95,7 +118,7 @@ export default function ModalConfigWhatsApp({
         </div>
 
         {/* Formulario con Scroll */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1">
+        <form onSubmit={(e) => void handleSubmit(e)} className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1">
           {/* Activar / Desactivar Switch */}
           <div className="flex items-center justify-between p-4 rounded-xl bg-[var(--accent)]/50 border border-[var(--border)]">
             <div className="space-y-0.5 pr-4">
@@ -265,13 +288,14 @@ export default function ModalConfigWhatsApp({
           </button>
           <button
             type="button"
-            onClick={handleSubmit}
+            disabled={guardando}
+            onClick={() => void handleSubmit()}
             className="px-5 py-2 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-1.5"
           >
             <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
               <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" />
             </svg>
-            <span>Guardar Configuración</span>
+            <span>{guardando ? "Guardando..." : "Guardar Configuración"}</span>
           </button>
         </div>
       </div>

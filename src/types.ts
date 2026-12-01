@@ -121,6 +121,7 @@ export interface WhatsAppConfig {
 }
 
 export interface WhatsAppNotificationPayload {
+  tipoAlerta: "agotado" | "stock_minimo";
   repuestoNombre: string;
   repuestoCodigo: string;
   sucursal: Sucursal;

@@ -9,7 +9,9 @@ import type {
   PasswordRecoveryResult,
 } from "./types";
 import {
+  cargarWhatsAppConfigCompartida,
   getWhatsAppConfig,
+  guardarWhatsAppConfigCompartida,
   saveWhatsAppConfig,
   enviarAlertaStock,
 } from "./lib/whatsappService";
@@ -80,6 +82,15 @@ function describirError(error: unknown): string {
   return "El servidor devolvió un error sin detalle legible. Revisa la consola del navegador.";
 }
 
+function mismaConfigWhatsApp(a: WhatsAppConfig, b: WhatsAppConfig): boolean {
+  return (
+    a.activo === b.activo &&
+    a.tipoDestinatario === b.tipoDestinatario &&
+    a.destinatario === b.destinatario &&
+    a.notificarStockMinimo === b.notificarStockMinimo
+  );
+}
+
 export type View =
   | "dashboard"
   | "inventario"
@@ -131,7 +142,7 @@ interface AppState {
   toggleUsuario: (id: string) => Promise<void>;
   eliminarUsuario: (id: string) => Promise<void>;
   whatsAppConfig: WhatsAppConfig;
-  actualizarWhatsAppConfig: (config: WhatsAppConfig) => void;
+  actualizarWhatsAppConfig: (config: WhatsAppConfig) => Promise<{ ok: boolean; error?: string }>;
   debeCambiarPassword: boolean;
   setDebeCambiarPassword: (debe: boolean) => void;
   solicitarRecuperacionPassword: (email: string) => Promise<PasswordRecoveryResult>;
@@ -293,9 +304,71 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const actualizarWhatsAppConfig = (nuevaConfig: WhatsAppConfig) => {
-    saveWhatsAppConfig(nuevaConfig);
-    setWhatsAppConfigState(nuevaConfig);
+  useEffect(() => {
+    if (!usuarioActual || !isSupabaseConfigured || !supabase) return;
+
+    let cancelado = false;
+    const cargarConfig = async () => {
+      try {
+        const compartida = await cargarWhatsAppConfigCompartida();
+        if (cancelado) return;
+
+        let config = compartida.config;
+        const configLocal = getWhatsAppConfig();
+        if (
+          !compartida.configurada &&
+          usuarioActual.rol === "gerente" &&
+          configLocal.activo &&
+          configLocal.destinatario.trim()
+        ) {
+          const resultadoMigracion = await guardarWhatsAppConfigCompartida(configLocal);
+          if (!resultadoMigracion.ok) {
+            console.error(
+              "No se pudo migrar la configuración local de WhatsApp a Supabase:",
+              resultadoMigracion.error
+            );
+            return;
+          }
+          config = resultadoMigracion.config || configLocal;
+        }
+
+        if (!mismaConfigWhatsApp(getWhatsAppConfig(), config)) {
+          saveWhatsAppConfig(config);
+        }
+        setWhatsAppConfigState((actual) =>
+          mismaConfigWhatsApp(actual, config) ? actual : config
+        );
+      } catch (error) {
+        if (!cancelado) {
+          console.error("No se pudo cargar la configuración compartida de WhatsApp:", error);
+        }
+      }
+    };
+
+    const cargarSiVisible = () => {
+      if (document.visibilityState === "visible") void cargarConfig();
+    };
+
+    void cargarConfig();
+    const intervalo = window.setInterval(cargarSiVisible, 30_000);
+    window.addEventListener("focus", cargarSiVisible);
+    document.addEventListener("visibilitychange", cargarSiVisible);
+    return () => {
+      cancelado = true;
+      window.clearInterval(intervalo);
+      window.removeEventListener("focus", cargarSiVisible);
+      document.removeEventListener("visibilitychange", cargarSiVisible);
+    };
+  }, [usuarioActual?.id]);
+
+  const actualizarWhatsAppConfig = async (nuevaConfig: WhatsAppConfig) => {
+    const resultado = await guardarWhatsAppConfigCompartida(nuevaConfig);
+    if (!resultado.ok) return { ok: false, error: resultado.error };
+
+    const configGuardada = resultado.config || nuevaConfig;
+    saveWhatsAppConfig(configGuardada);
+    setWhatsAppConfigState(configGuardada);
+    return { ok: true };
   };
 
   const [debeCambiarPassword, setDebeCambiarPassword] = useState(false);
@@ -900,8 +973,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const editarRepuesto = async (r: Repuesto) => {
     const anterior = repuestos.find((x) => x.id === r.id);
-    if (whatsAppConfig.activo && anterior && anterior.existencia > 0 && r.existencia <= 0) {
+    if (anterior && anterior.existencia > 0 && r.existencia <= 0) {
       enviarAlertaStock({
+        tipoAlerta: "agotado",
         repuestoNombre: r.nombre,
         repuestoCodigo: r.codigo,
         sucursal: r.sucursal,
@@ -912,16 +986,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         motivo: "Ajuste directo de stock a 0",
         usuarioNombre: usuarioActual?.nombre || "Sistema",
         fecha: new Date().toLocaleString(),
+      }).then((resultado) => {
+        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp en edición:", resultado.error);
       }).catch((e) => console.warn("Error enviando alerta WhatsApp en edición:", e));
     } else if (
-      whatsAppConfig.activo &&
-      whatsAppConfig.notificarStockMinimo &&
       anterior &&
       anterior.existencia > r.stockMinimo &&
       r.existencia <= r.stockMinimo &&
       r.existencia > 0
     ) {
       enviarAlertaStock({
+        tipoAlerta: "stock_minimo",
         repuestoNombre: r.nombre,
         repuestoCodigo: r.codigo,
         sucursal: r.sucursal,
@@ -932,6 +1007,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         motivo: `Ajuste directo: umbral de seguridad alcanzado (${r.stockMinimo} u.)`,
         usuarioNombre: usuarioActual?.nombre || "Sistema",
         fecha: new Date().toLocaleString(),
+      }).then((resultado) => {
+        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp de stock mínimo en edición:", resultado.error);
       }).catch((e) => console.warn("Error enviando alerta WhatsApp de stock mínimo en edición:", e));
     }
 
@@ -1039,8 +1116,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMovimientos((prev) => [nuevoMovimiento, ...prev]);
 
     // Notificar al agotar el producto o al cruzar su stock mínimo configurado.
-    if (whatsAppConfig.activo && stockAnterior > 0 && nuevoStock <= 0) {
+    if (stockAnterior > 0 && nuevoStock <= 0) {
       enviarAlertaStock({
+        tipoAlerta: "agotado",
         repuestoNombre: rep.nombre,
         repuestoCodigo: rep.codigo,
         sucursal: rep.sucursal,
@@ -1052,15 +1130,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         folioReferencia,
         usuarioNombre: usuarioActual.nombre,
         fecha: fechaStr,
+      }).then((resultado) => {
+        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp al agotar stock:", resultado.error);
       }).catch((err) => console.warn("Error enviando alerta WhatsApp al agotar stock:", err));
     } else if (
-      whatsAppConfig.activo &&
-      whatsAppConfig.notificarStockMinimo &&
       stockAnterior > rep.stockMinimo &&
       nuevoStock <= rep.stockMinimo &&
       nuevoStock > 0
     ) {
       enviarAlertaStock({
+        tipoAlerta: "stock_minimo",
         repuestoNombre: rep.nombre,
         repuestoCodigo: rep.codigo,
         sucursal: rep.sucursal,
@@ -1072,6 +1151,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         folioReferencia,
         usuarioNombre: usuarioActual.nombre,
         fecha: fechaStr,
+      }).then((resultado) => {
+        if (!resultado.ok) console.warn("No se pudo enviar la alerta WhatsApp de stock mínimo:", resultado.error);
       }).catch((err) => console.warn("Error enviando alerta WhatsApp de stock mínimo:", err));
     }
 
