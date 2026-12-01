@@ -407,6 +407,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Sincroniza el respaldo local y aplica los cambios pendientes en orden.
   const sincronizarConSupabase = useCallback(async (requestedUserId = usuarioIdActual.current) => {
     if (!isSupabaseConfigured || !supabase || !navigator.onLine || !requestedUserId) return;
+    if (!usuarioActual || usuarioActual.id !== requestedUserId) return;
     if (sincronizacionActiva.current) {
       sincronizacionSolicitada.current = true;
       return;
@@ -540,6 +541,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!navigator.onLine) {
           setErrorSincronizacion("Se perdió la conexión. Los cambios pendientes siguen guardados y se enviarán al reconectar.");
           break;
+        }
+        const sucursalCambio =
+          change.type === "create-part"
+            ? change.value.part.sucursal
+            : change.type === "update-part" || change.type === "movement"
+              ? change.value.sucursal
+              : undefined;
+        if (
+          usuarioActual.rol !== "gerente" &&
+          (change.type === "delete-part" ||
+            (sucursalCambio !== undefined && sucursalCambio !== usuarioActual.sucursal))
+        ) {
+          setErrorSincronizacion(
+            "Hay un cambio pendiente que tu rol no puede aplicar fuera de tu sucursal. Solicita apoyo de un gerente."
+          );
+          continue;
         }
         let aplicado = false;
         let detalleError: string | undefined;
@@ -685,7 +702,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         queueMicrotask(() => void sincronizarConSupabase(requestedUserId));
       }
     }
-  }, []);
+  }, [usuarioActual?.id, usuarioActual?.rol, usuarioActual?.sucursal]);
 
   useEffect(() => {
     let reintento: number | undefined;
@@ -1017,25 +1034,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Repuestos: Crear, Editar, Eliminar con soporte Supabase + local
   const agregarRepuesto = async (r: Omit<Repuesto, "id">) => {
+    if (!usuarioActual) {
+      setErrorSincronizacion("Inicia sesión para agregar repuestos.");
+      return;
+    }
+    if (usuarioActual.rol !== "gerente" && r.sucursal !== usuarioActual.sucursal) {
+      setErrorSincronizacion("Solo puedes agregar repuestos en tu sucursal.");
+      return;
+    }
+    const repuestoNuevo = usuarioActual.rol === "gerente"
+      ? r
+      : { ...r, precioCompra: 0 };
     const localId = uid();
-    const nuevoRepuesto: Repuesto = { ...r, id: localId };
+    const nuevoRepuesto: Repuesto = { ...repuestoNuevo, id: localId };
     await guardarCambioPendiente({
       type: "create-part",
-      value: { localId, part: r },
+      value: { localId, part: repuestoNuevo },
     });
     setRepuestos((prev) => [nuevoRepuesto, ...prev]);
   };
 
   const editarRepuesto = async (r: Repuesto) => {
+    if (!usuarioActual) {
+      setErrorSincronizacion("Inicia sesión para editar repuestos.");
+      return;
+    }
+    const existente = repuestos.find((repuesto) => repuesto.id === r.id);
+    if (!existente) {
+      setErrorSincronizacion("No se encontró el repuesto que intentas editar.");
+      return;
+    }
+    if (usuarioActual.rol !== "gerente" && existente.sucursal !== usuarioActual.sucursal) {
+      setErrorSincronizacion("Solo puedes editar repuestos de tu sucursal.");
+      return;
+    }
+    const repuestoActualizado = usuarioActual.rol === "gerente"
+      ? r
+      : {
+          ...r,
+          sucursal: existente.sucursal,
+          precioCompra: existente.precioCompra,
+        };
     await guardarCambioPendiente({
       type: "update-part",
-      value: r,
+      value: repuestoActualizado,
       notificarAlertaTrasSync: true,
     });
-    setRepuestos((prev) => prev.map((x) => (x.id === r.id ? r : x)));
+    setRepuestos((prev) => prev.map((x) => (x.id === r.id ? repuestoActualizado : x)));
   };
 
   const eliminarRepuesto = async (id: string) => {
+    if (usuarioActual?.rol !== "gerente") {
+      setErrorSincronizacion("Solo un gerente puede eliminar repuestos.");
+      return;
+    }
     await guardarCambioPendiente({ type: "delete-part", value: { id } });
     setRepuestos((prev) => prev.filter((x) => x.id !== id));
   };
@@ -1061,6 +1113,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const rep = repuestos.find((r) => r.id === repuestoId);
     if (!rep) return { ok: false, error: "Repuesto no encontrado." };
+    if (usuarioActual.rol !== "gerente" && rep.sucursal !== usuarioActual.sucursal) {
+      return {
+        ok: false,
+        error: "Como vendedor, solo puedes registrar movimientos en tu sucursal.",
+      };
+    }
 
     if (tipo === "salida" && rep.existencia < cantidad) {
       return {

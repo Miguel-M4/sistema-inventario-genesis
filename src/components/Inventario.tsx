@@ -193,19 +193,21 @@ function ModalRepuesto({
                 className="input-field font-mono-data"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">
-                Precio de compra $
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.precioCompra}
-                onChange={(e) => set("precioCompra", e.target.value)}
-                className="input-field font-mono-data"
-              />
-            </div>
+            {esGerente && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">
+                  Precio de compra $
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.precioCompra}
+                  onChange={(e) => set("precioCompra", e.target.value)}
+                  className="input-field font-mono-data"
+                />
+              </div>
+            )}
             <div className={esGerente ? "" : "col-span-2"}>
               <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">
                 Precio de venta $
@@ -553,6 +555,7 @@ export default function Inventario() {
   const esGerente = usuarioActual.rol === "gerente";
 
   const [sucursalTab, setSucursalTab] = useState<Sucursal>(usuarioActual.sucursal);
+  const puedeGestionarSucursal = esGerente || sucursalTab === usuarioActual.sucursal;
   const [categoriaFiltro, setCategoriaFiltro] = useState("Todas");
   const [busqueda, setBusqueda] = useState("");
   const [paginaActual, setPaginaActual] = useState(1);
@@ -595,10 +598,18 @@ export default function Inventario() {
 
   const handleSaveRepuesto = (data: Omit<Repuesto, "id"> & { id?: string }) => {
     if (data.id) {
-      editarRepuesto(data as Repuesto);
+      const existente = repuestos.find((repuesto) => repuesto.id === data.id);
+      if (!esGerente && (!existente || existente.sucursal !== usuarioActual.sucursal)) return;
+      editarRepuesto({
+        ...data,
+        precioCompra: esGerente ? data.precioCompra : existente?.precioCompra ?? 0,
+      } as Repuesto);
     } else {
       const d = { ...data };
-      if (!esGerente) d.sucursal = usuarioActual.sucursal;
+      if (!esGerente) {
+        d.sucursal = usuarioActual.sucursal;
+        d.precioCompra = 0;
+      }
       agregarRepuesto(d);
     }
     setModalRepuesto(null);
@@ -675,12 +686,14 @@ export default function Inventario() {
               Gestión de repuestos, registro de salidas (ventas) y entradas por sucursal
             </p>
           </div>
-          <button onClick={handleNuevo} className="btn-primary flex items-center gap-2 shrink-0">
-            <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
-              <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 1 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" />
-            </svg>
-            Nuevo repuesto
-          </button>
+          {puedeGestionarSucursal && (
+            <button onClick={handleNuevo} className="btn-primary flex items-center gap-2 shrink-0">
+              <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
+                <path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 1 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" />
+              </svg>
+              Nuevo repuesto
+            </button>
+          )}
         </div>
 
         {/* Branch Selector / Multisucursal Consultation */}
@@ -713,13 +726,13 @@ export default function Inventario() {
           </div>
 
           {/* Quick Notice for Sellers checking another branch */}
-          {sucursalTab !== usuarioActual.sucursal && (
+          {!esGerente && sucursalTab !== usuarioActual.sucursal && (
             <div className="flex items-center gap-2 text-xs text-[var(--primary)] bg-[var(--primary)]/10 px-3 py-1.5 rounded-lg">
               <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 shrink-0">
                 <path fillRule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clipRule="evenodd" />
               </svg>
               <span>
-                Consultando existencias de <strong>{SUCURSALES[sucursalTab]}</strong> para traspasos o ventas cruzadas.
+                Consulta de existencias solamente. Los movimientos se registran en tu sucursal.
               </span>
             </div>
           )}
@@ -798,7 +811,7 @@ export default function Inventario() {
                     "Categoría",
                     "Ubicación",
                     "Existencia",
-                    "P. Compra",
+                    ...(esGerente ? ["P. Compra"] : []),
                     "P. Venta",
                     "Acciones de Stock (Venta / Entrada)",
                     "Acciones",
@@ -815,7 +828,7 @@ export default function Inventario() {
               <tbody>
                 {filtrados.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-12 text-center text-[var(--muted-foreground)] text-sm">
+                    <td colSpan={esGerente ? 9 : 8} className="px-4 py-12 text-center text-[var(--muted-foreground)] text-sm">
                       No se encontraron repuestos con esos filtros en {SUCURSALES[sucursalTab]}.
                     </td>
                   </tr>
@@ -881,10 +894,11 @@ export default function Inventario() {
                           </div>
                         </td>
 
-                        {/* P. Compra */}
-                        <td className="px-4 py-3 font-mono-data text-xs text-[var(--muted-foreground)]">
-                          ${r.precioCompra.toLocaleString("es-MX")}
-                        </td>
+                        {esGerente && (
+                          <td className="px-4 py-3 font-mono-data text-xs text-[var(--muted-foreground)]">
+                            ${r.precioCompra.toLocaleString("es-MX")}
+                          </td>
+                        )}
 
                         {/* P. Venta */}
                         <td className="px-4 py-3 font-mono-data text-xs font-semibold text-[var(--foreground)]">
@@ -893,6 +907,7 @@ export default function Inventario() {
 
                         {/* BOTONES DE MOVIMIENTO: SALIDA Y ENTRADA */}
                         <td className="px-4 py-3">
+                          {puedeGestionarSucursal ? (
                           <div className="flex items-center gap-1.5 whitespace-nowrap">
                             {/* Botón Salida / Venta */}
                             <button
@@ -925,11 +940,15 @@ export default function Inventario() {
                               <span>+ Entrada</span>
                             </button>
                           </div>
+                          ) : (
+                            <span className="text-xs text-[var(--muted-foreground)]">Solo consulta</span>
+                          )}
                         </td>
 
                         {/* Botones de Editar y Eliminar */}
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1 justify-end">
+                            {puedeGestionarSucursal && (
                             <button
                               onClick={() => setModalRepuesto({ tipo: "editar", data: r })}
                               title="Editar datos del repuesto"
@@ -940,6 +959,7 @@ export default function Inventario() {
                                 <path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z" />
                               </svg>
                             </button>
+                            )}
                             {esGerente && (
                               <button
                                 onClick={() => setConfirmDelete(r.id)}
