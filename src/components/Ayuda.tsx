@@ -12,6 +12,7 @@ const videosAyuda = [
 export default function Ayuda() {
   const [videoActual, setVideoActual] = useState(0);
   const video = videosAyuda[videoActual];
+  const manualUrl = `${import.meta.env.BASE_URL}manual-usuario-vendedor.pdf`;
 
   const cambiarVideo = (direccion: number) => {
     setVideoActual((actual) =>
@@ -119,7 +120,7 @@ export default function Ayuda() {
               </div>
               <div className="flex gap-2 shrink-0">
                 <a
-                  href="/manual-usuario-vendedor.pdf"
+                  href={manualUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-secondary inline-flex items-center justify-center px-3 py-2"
@@ -127,7 +128,7 @@ export default function Ayuda() {
                   Abrir
                 </a>
                 <a
-                  href="/manual-usuario-vendedor.pdf"
+                  href={manualUrl}
                   download="Manual de Usuario - Vendedor.pdf"
                   className="btn-primary inline-flex items-center justify-center px-3 py-2"
                 >
@@ -137,7 +138,7 @@ export default function Ayuda() {
             </div>
 
             <iframe
-              src="/manual-usuario-vendedor.pdf"
+              src={manualUrl}
               title="Manual de Usuario - Vendedor"
               className="block w-full h-[70vh] min-h-[520px] bg-white"
             />
