@@ -104,7 +104,15 @@ export async function loadOfflineSnapshot(userId: string): Promise<OfflineSnapsh
     "readonly",
     (store) => store.get(userId)
   );
-  return value?.snapshot ?? null;
+  return value?.snapshot
+    ? {
+        ...value.snapshot,
+        herramientas: value.snapshot.herramientas.map((herramienta) => ({
+          ...herramienta,
+          codigo: String(herramienta.codigo ?? ""),
+        })),
+      }
+    : null;
 }
 
 export async function enqueueOfflineChange(change: OfflineChange): Promise<void> {
@@ -163,7 +171,31 @@ export async function loadOfflineChanges(userId: string): Promise<OfflineChange[
   const values = await withStore<OfflineChange[]>(CHANGES, "readonly", (store) => store.getAll());
   return values
     .filter((change) => change.userId === userId)
-    .sort((left, right) => left.id.localeCompare(right.id));
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .map((change) => {
+      if (change.type === "create-tool") {
+        return {
+          ...change,
+          value: {
+            ...change.value,
+            tool: {
+              ...change.value.tool,
+              codigo: String(change.value.tool.codigo ?? ""),
+            },
+          },
+        };
+      }
+      if (change.type === "update-tool") {
+        return {
+          ...change,
+          value: {
+            ...change.value,
+            codigo: String(change.value.codigo ?? ""),
+          },
+        };
+      }
+      return change;
+    });
 }
 
 export async function removeOfflineChange(id: string): Promise<void> {

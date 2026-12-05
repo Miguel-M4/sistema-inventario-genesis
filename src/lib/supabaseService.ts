@@ -1044,7 +1044,7 @@ export async function dbFetchHerramientas(): Promise<Herramienta[]> {
   return (data || []).map((row: any) => ({
     id: String(row.id),
     nombre: row.nombre,
-    codigo: row.codigo_unico,
+    codigo: String(row.codigo_unico ?? ""),
     categoria: row.categoria,
     sucursal: mapSucursalId(row.sucursal_id),
     estado: row.estado,
@@ -1086,7 +1086,7 @@ export async function dbActualizarHerramienta(h: Herramienta): Promise<boolean> 
     .from("herramientas")
     .update({
       sucursal_id: unmapSucursalId(h.sucursal),
-      codigo_unico: h.codigo.trim() || null,
+      codigo_unico: (h.codigo ?? "").trim() || null,
       nombre: h.nombre,
       categoria: h.categoria,
       estado: h.estado,
