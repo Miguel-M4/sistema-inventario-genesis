@@ -1300,9 +1300,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured && supabase) {
       setSincronizando(true);
       try {
-        const eliminado = await dbEliminarUsuario(id, targetUser.email);
-        if (!eliminado) {
-          throw new Error("Supabase rechazó la eliminación. Verifica que tu cuenta tenga permisos de gerente.");
+        const resultado = await dbEliminarUsuario(id);
+        if (!resultado.ok) {
+          if (resultado.removed) {
+            setUsuarios((prev) => prev.filter((u) => u.id !== id));
+          }
+          throw new Error(
+            resultado.error || "Supabase rechazó la eliminación. Verifica que tu cuenta tenga permisos de gerente."
+          );
         }
       } catch (e) {
         console.error("Error al eliminar usuario en Supabase:", e);

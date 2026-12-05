@@ -220,11 +220,13 @@ export default function Usuarios() {
                 </div>
                 <div>
                   <h3 className="font-semibold text-[var(--foreground)] text-sm">Eliminar usuario</h3>
-                  <p className="text-xs text-[var(--muted-foreground)] mt-0.5">Esta acción no se puede deshacer.</p>
+                  <p className="text-xs text-[var(--muted-foreground)] mt-0.5">
+                    Se quitará el acceso; sus ventas conservarán su nombre en el Kardex.
+                  </p>
                 </div>
               </div>
               <p className="text-sm text-[var(--muted-foreground)]">
-                ¿Estás seguro de que quieres eliminar a <span className="font-semibold text-[var(--foreground)]">{u.nombre}</span>?
+                ¿Quieres eliminar a <span className="font-semibold text-[var(--foreground)]">{u.nombre}</span>?
               </p>
               <div className="flex justify-end gap-2 pt-1">
                 <button onClick={() => setConfirmarEliminar(null)} className="btn-secondary">Cancelar</button>
@@ -242,7 +244,7 @@ export default function Usuarios() {
                   }}
                   className="px-4 py-2 rounded-lg text-sm font-medium bg-red-500 hover:bg-red-600 text-white transition-colors"
                 >
-                  Eliminar
+                  Eliminar definitivamente
                 </button>
               </div>
             </div>

@@ -962,6 +962,7 @@ export async function dbRegistrarMovimiento(params: {
     repuesto_id: maestroRepuestoId,
     sucursal_id: sucursalId,
     usuario_id: parsedUserId,
+    usuario_nombre: params.usuarioNombre,
     tipo_movimiento: tipoUpper,
     cantidad: params.cantidad,
     stock_resultante: stockResultante,
@@ -991,6 +992,7 @@ export async function dbFetchMovimientos(): Promise<MovimientoInventario[]> {
       notas,
       fecha_creacion,
       sucursal_id,
+      usuario_nombre,
       repuesto:repuestos (id, nombre, codigo_parte),
       usuario:usuarios (id, nombre)
     `)
@@ -1024,7 +1026,7 @@ export async function dbFetchMovimientos(): Promise<MovimientoInventario[]> {
       folioReferencia: row.folio_referencia || undefined,
       fecha: fechaStr,
       usuarioId: String(row.usuario?.id || ""),
-      usuarioNombre: row.usuario?.nombre || "Usuario",
+      usuarioNombre: row.usuario_nombre || row.usuario?.nombre || "Usuario",
       notas: detalle.notas,
     };
   });
@@ -1370,45 +1372,47 @@ export async function dbToggleUsuario(id: string, activo: boolean): Promise<bool
 }
 
 // 13. Eliminar usuario en Supabase de forma permanente
-export async function dbEliminarUsuario(id: string, email?: string): Promise<boolean> {
-  if (!supabase) return false;
-
-  const numId = parseInt(id, 10);
-  const isNum = !isNaN(numId);
-
+export async function dbEliminarUsuario(
+  id: string
+): Promise<{ ok: boolean; removed?: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: "Supabase no está configurado." };
   try {
-    let error: any = null;
-    if (isNum) {
-      const res = await supabase.from("usuarios").delete().eq("id", numId);
-      error = res.error;
-    } else {
-      const res = await supabase.from("usuarios").delete().eq("id", id);
-      error = res.error;
-    }
-
-    if (error && email) {
-      const resMail = await supabase.from("usuarios").delete().ilike("email", email.trim());
-      error = resMail.error;
-    }
-
-    if (error && (error.code === "23503" || error.message?.includes("foreign key"))) {
-      console.warn("Desvinculando referencias de Kardex para permitir la eliminación del usuario...");
-      if (isNum) {
-        await supabase.from("movimientos_kardex").update({ usuario_id: null }).eq("usuario_id", numId);
-        const retry = await supabase.from("usuarios").delete().eq("id", numId);
-        error = retry.error;
-      }
-    }
+    const { data, error } = await supabase.functions.invoke<{
+      ok: boolean;
+      removed?: boolean;
+      error?: string;
+    }>("Delete-user", { body: { userId: id } });
 
     if (error) {
-      console.error("Error al eliminar usuario en Supabase:", error);
-      return false;
+      console.error("Error en la función segura de eliminación de usuarios:", error);
+      if (error.context instanceof Response) {
+        const response = await error.context.clone().json().catch(() => null);
+        if (typeof response?.error === "string") {
+          return {
+            ok: false,
+            removed: response.removed === true,
+            error: response.error,
+          };
+        }
+      }
+      return { ok: false, error: error.message };
     }
 
-    return true;
+    if (!data?.ok) {
+      return {
+        ok: false,
+        removed: data?.removed,
+        error: data?.error ?? "No se pudo eliminar el usuario.",
+      };
+    }
+
+    return { ok: true };
   } catch (err) {
     console.error("Excepción en dbEliminarUsuario:", err);
-    return false;
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "No se pudo eliminar el usuario.",
+    };
   }
 }
 
