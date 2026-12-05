@@ -742,7 +742,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       userId: usuarioActual.id,
     };
     await enqueueOfflineChange(pendingChange);
-    setCambiosPendientes((count) => count + 1);
+    const cambiosActuales = await loadOfflineChanges(usuarioActual.id);
+    setCambiosPendientes(cambiosActuales.length);
     if (navigator.onLine) void sincronizarConSupabase(usuarioActual.id);
   };
 
