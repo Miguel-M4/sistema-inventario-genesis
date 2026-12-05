@@ -137,10 +137,18 @@ export default function Ayuda() {
               </div>
             </div>
 
+            <div className="md:hidden flex min-h-56 flex-col items-center justify-center gap-2 bg-[var(--secondary)] px-6 text-center">
+              <p className="text-sm font-medium text-[var(--foreground)]">
+                La vista previa del PDF no está disponible en algunos teléfonos Android.
+              </p>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Usa los botones Abrir o Descargar para consultar el manual.
+              </p>
+            </div>
             <iframe
               src={manualUrl}
               title="Manual de Usuario - Vendedor"
-              className="block w-full h-[70vh] min-h-[520px] bg-white"
+              className="hidden md:block w-full h-[70vh] min-h-[520px] bg-white"
             />
           </article>
         </section>
