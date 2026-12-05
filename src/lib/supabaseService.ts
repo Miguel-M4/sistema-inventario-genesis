@@ -1072,7 +1072,7 @@ export async function dbCrearHerramienta(h: Omit<Herramienta, "id">): Promise<st
 
   if (error) {
     console.error("Error insertando herramienta:", error);
-    return null;
+    throw error;
   }
   return String(data.id);
 }
