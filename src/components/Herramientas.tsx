@@ -53,17 +53,11 @@ function Modal({
             <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Nombre *</label>
             <input value={form.nombre} onChange={(e) => set("nombre", e.target.value)} className="input-field" placeholder="Llave de impacto 1/2&quot;" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Código</label>
-              <input value={form.codigo} onChange={(e) => set("codigo", e.target.value)} className="input-field font-mono-data" placeholder="LIM-001" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Categoría</label>
-              <select value={form.categoria} onChange={(e) => set("categoria", e.target.value as CategoriaHerramienta)} className="input-field">
-                {CATEGORIAS_HERRAMIENTA.map((c) => <option key={c}>{c}</option>)}
-              </select>
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Categoría</label>
+            <select value={form.categoria} onChange={(e) => set("categoria", e.target.value as CategoriaHerramienta)} className="input-field">
+              {CATEGORIAS_HERRAMIENTA.map((c) => <option key={c}>{c}</option>)}
+            </select>
           </div>
           <div>
             <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Precio</label>

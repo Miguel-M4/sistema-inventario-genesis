@@ -1060,7 +1060,7 @@ export async function dbCrearHerramienta(h: Omit<Herramienta, "id">): Promise<st
     .from("herramientas")
     .insert({
       sucursal_id: unmapSucursalId(h.sucursal),
-      codigo_unico: h.codigo,
+      codigo_unico: null,
       nombre: h.nombre,
       categoria: h.categoria,
       estado: h.estado,
@@ -1072,12 +1072,6 @@ export async function dbCrearHerramienta(h: Omit<Herramienta, "id">): Promise<st
 
   if (error) {
     console.error("Error insertando herramienta:", error);
-    if (
-      error.code === "23505" &&
-      error.message.includes("herramientas_codigo_unico_key")
-    ) {
-      throw new Error("Ese código ya está asignado a otra herramienta. Cámbialo y vuelve a guardar.");
-    }
     throw error;
   }
   return String(data.id);
@@ -1092,7 +1086,7 @@ export async function dbActualizarHerramienta(h: Herramienta): Promise<boolean> 
     .from("herramientas")
     .update({
       sucursal_id: unmapSucursalId(h.sucursal),
-      codigo_unico: h.codigo,
+      codigo_unico: h.codigo.trim() || null,
       nombre: h.nombre,
       categoria: h.categoria,
       estado: h.estado,
