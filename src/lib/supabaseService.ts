@@ -1072,6 +1072,12 @@ export async function dbCrearHerramienta(h: Omit<Herramienta, "id">): Promise<st
 
   if (error) {
     console.error("Error insertando herramienta:", error);
+    if (
+      error.code === "23505" &&
+      error.message.includes("herramientas_codigo_unico_key")
+    ) {
+      throw new Error("Ese código ya está asignado a otra herramienta. Cámbialo y vuelve a guardar.");
+    }
     throw error;
   }
   return String(data.id);

@@ -117,7 +117,18 @@ export async function enqueueOfflineChange(change: OfflineChange): Promise<void>
       const request = store.getAll();
       request.onsuccess = () => {
         const pendingChanges = request.result as OfflineChange[];
+        let actualizoCreacionPendiente = false;
         for (const pending of pendingChanges) {
+          if (
+            change.type === "update-tool" &&
+            pending.userId === change.userId &&
+            pending.type === "create-tool" &&
+            pending.value.localId === change.value.id
+          ) {
+            const { id, ...tool } = change.value;
+            store.put({ ...pending, value: { ...pending.value, tool } });
+            actualizoCreacionPendiente = true;
+          }
           if (
             pending.userId === change.userId &&
             pending.type === "update-tool" &&
@@ -126,7 +137,7 @@ export async function enqueueOfflineChange(change: OfflineChange): Promise<void>
             store.delete(pending.id);
           }
         }
-        store.put(change);
+        if (!actualizoCreacionPendiente) store.put(change);
       };
       request.onerror = () => transaction.abort();
     } else {
